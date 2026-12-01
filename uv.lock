@@ -391,7 +391,7 @@ wheels = [
 
 [[package]]
 name = "fastapi-starter"
-version = "0.9.3"
+version = "0.9.4"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
