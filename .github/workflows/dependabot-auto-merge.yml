@@ -1,0 +1,50 @@
+name: Dependabot auto-merge
+
+# Dependabot's updates to the tools of development (build(deps-dev)) and to
+# the actions (ci) merge on their own, once the checks the ruleset of master
+# requires are green. They change nothing in the published image, so they
+# make no release. What the image runs (fix(deps)) and every major wait for
+# a person (tests/test_supply_chain.py).
+#
+# The merge is enabled with GITHUB_TOKEN, so the commit it makes on master
+# starts no workflow: no CI and no release-please on master for it. Each PR
+# was checked merged onto master when its CI ran, and the next PR checks
+# the new master again.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  auto-merge:
+    name: Merge low-risk updates
+    runs-on: ubuntu-24.04
+    # A PR Dependabot opened, and a push of Dependabot: a commit someone
+    # else adds to its branch does not merge on its own.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
+
+    permissions:
+      contents: write       # merge the PR
+      pull-requests: write  # turn on auto-merge
+
+    steps:
+      # Reads the metadata Dependabot writes in its commit: the ecosystem,
+      # the dependency type and the highest semver change of the PR.
+      - name: Read the update
+        id: update
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # Actions are github_actions; the dev group of uv is direct:development.
+      # --auto waits for the required checks; --squash keeps the history linear.
+      - name: Turn on auto-merge
+        if: >-
+          (steps.update.outputs.package-ecosystem == 'github_actions'
+            || (steps.update.outputs.package-ecosystem == 'uv'
+              && steps.update.outputs.dependency-type == 'direct:development'))
+          && (steps.update.outputs.update-type == 'version-update:semver-patch'
+            || steps.update.outputs.update-type == 'version-update:semver-minor')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+        run: gh pr merge --auto --squash "$PR_URL"
