@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.9.4](https://github.com/Prgmturi/fastapi_starter/compare/v0.9.3...v0.9.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** bump fastapi from 0.162.0 to 0.165.0 ([#107](https://github.com/Prgmturi/fastapi_starter/issues/107)) ([ca90ced](https://github.com/Prgmturi/fastapi_starter/commit/ca90ceda9a5f8c2c846d7a1e15b45cdfd79fdbd8))
+* **deps:** bump keycloak/keycloak ([#105](https://github.com/Prgmturi/fastapi_starter/issues/105)) ([86e135c](https://github.com/Prgmturi/fastapi_starter/commit/86e135c05cc0c9b19ae81dad80f84f82741214d9))
+* **deps:** update sqlalchemy[asyncio] requirement ([#111](https://github.com/Prgmturi/fastapi_starter/issues/111)) ([fb2ad3b](https://github.com/Prgmturi/fastapi_starter/commit/fb2ad3b1b96fec0f7820b9f24bac875d44ecf316))
+
 ## [0.9.3](https://github.com/Prgmturi/fastapi_starter/compare/v0.9.2...v0.9.3) (2026-11-23)
 
 
