@@ -11,11 +11,13 @@ image a release publishes; nothing stopped a secret before the commit
 import re
 from pathlib import Path
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).parent.parent
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 CI_WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
+AUTO_MERGE_WORKFLOW = ROOT / ".github" / "workflows" / "dependabot-auto-merge.yml"
 DEPENDABOT = ROOT / ".github" / "dependabot.yml"
 PRE_COMMIT = ROOT / ".pre-commit-config.yaml"
 COMPOSE = ROOT / "compose.yaml"
@@ -49,6 +51,35 @@ def ignored(ecosystem: str) -> dict[str, list[str]]:
 def ci_step(job: str, action: str) -> dict:
     steps = yaml.safe_load(CI_WORKFLOW.read_text())["jobs"][job]["steps"]
     return next(step for step in steps if step.get("uses", "").startswith(action))
+
+
+def auto_merge_job() -> dict:
+    return yaml.safe_load(AUTO_MERGE_WORKFLOW.read_text())["jobs"]["auto-merge"]
+
+
+def merge_step() -> dict:
+    return next(step for step in auto_merge_job()["steps"] if "run" in step)
+
+
+def merges_on_its_own(ecosystem: str, dependency_type: str, update_type: str) -> bool:
+    """The `if` of the merge step, on the metadata of one Dependabot PR.
+
+    The expression uses only ==, ||, && and parentheses: with the outputs
+    replaced by their values, the operators renamed and the lines joined
+    (YAML keeps the line breaks of the indented ones), it reads as Python.
+    """
+    outputs = {
+        "package-ecosystem": ecosystem,
+        "dependency-type": dependency_type,
+        "update-type": update_type,
+    }
+    expression = re.sub(
+        r"steps\.update\.outputs\.([\w-]+)",
+        lambda match: repr(outputs[match.group(1)]),
+        merge_step()["if"],
+    )
+    expression = expression.replace("||", " or ").replace("&&", " and ")
+    return eval(" ".join(expression.split()), {"__builtins__": {}})
 
 
 class TestActions:
@@ -109,6 +140,83 @@ class TestDependabot:
         assert ignored("docker-compose")["postgres"] == majors
         assert ignored("docker-compose")["quay.io/keycloak/keycloak"] == majors
         assert ignored("docker-compose")["ghcr.io/prgmturi/fastapi_starter"] == ["all"]
+
+
+class TestAutoMerge:
+    @pytest.mark.parametrize(
+        ("ecosystem", "dependency_type", "update_type"),
+        [
+            # PR #109: pyyaml 6.0.3 -> 6.0.4
+            ("uv", "direct:development", "version-update:semver-patch"),
+            # PR #110: import-linter 2.15 -> 2.17
+            ("uv", "direct:development", "version-update:semver-minor"),
+            # PR #106: the actions group, two patches
+            ("github_actions", "direct:production", "version-update:semver-patch"),
+        ],
+    )
+    def test_tools_and_actions_merge_on_their_own(
+        self, ecosystem, dependency_type, update_type
+    ):
+        """[HP] build(deps-dev) and ci merge once the checks are green.
+
+        WHY: they change nothing in the published image, and the checks
+        are what a person looked at before merging them by hand: four of the
+        seven PRs Dependabot opened on 30 November 2026.
+        """
+        assert merges_on_its_own(ecosystem, dependency_type, update_type) is True
+
+    @pytest.mark.parametrize(
+        ("ecosystem", "dependency_type", "update_type"),
+        [
+            # PR #107: fastapi 0.162 -> 0.165, the image runs it
+            ("uv", "direct:production", "version-update:semver-minor"),
+            # A security update of a dependency of a dependency
+            ("uv", "indirect", "version-update:semver-patch"),
+            # PR #101: the digest of the base image, with no metadata
+            ("docker", "", ""),
+            # PR #105: Keycloak in the compose files
+            ("docker_compose", "direct:production", "version-update:semver-patch"),
+            # Majors, and an update with no semver change
+            ("uv", "direct:development", "version-update:semver-major"),
+            ("github_actions", "direct:production", "version-update:semver-major"),
+            ("github_actions", "direct:production", ""),
+        ],
+    )
+    def test_what_the_image_runs_and_majors_wait_for_a_person(
+        self, ecosystem, dependency_type, update_type
+    ):
+        """[EC] fix(deps) makes a release, a major can need work of its own."""
+        assert merges_on_its_own(ecosystem, dependency_type, update_type) is False
+
+    def test_only_dependabot_pushes_merge(self):
+        """[SEC] A commit someone else adds to Dependabot's branch waits.
+
+        WHY: the author of the PR stays Dependabot after such a push; the
+        actor is who pushed.
+        """
+        condition = auto_merge_job()["if"]
+
+        assert "github.event.pull_request.user.login == 'dependabot[bot]'" in condition
+        assert "github.actor == 'dependabot[bot]'" in condition
+        assert " && " in condition and " || " not in condition
+
+    def test_waits_for_the_required_checks(self):
+        """[HP] --auto merges only when the ruleset of master is satisfied.
+
+        WHY: without --auto, gh merges at once, before the checks end.
+        --squash: the ruleset wants a linear history.
+        """
+        assert merge_step()["run"] == 'gh pr merge --auto --squash "$PR_URL"'
+
+    def test_only_the_permissions_it_needs(self):
+        """[SEC] Nothing for the workflow, merge and auto-merge for the job."""
+        workflow = yaml.safe_load(AUTO_MERGE_WORKFLOW.read_text())
+
+        assert workflow["permissions"] == {}
+        assert auto_merge_job()["permissions"] == {
+            "contents": "write",
+            "pull-requests": "write",
+        }
 
 
 class TestImageScan:
