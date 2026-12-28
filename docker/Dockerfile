@@ -5,7 +5,7 @@
 # makes every build of a commit start from the same image, because the tag
 # moves whenever Debian or Python ship a fix. Both stages use the same one
 # (tests/test_dockerfile.py).
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS builder
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS builder
 
 WORKDIR /app
 
@@ -44,7 +44,7 @@ RUN uv sync --locked --no-dev --no-editable
 # =============================================================================
 # A fresh base: only what is copied from the builder comes along, so no uv,
 # no build cache, no source tree.
-FROM python:3.13-slim@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS runtime
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS runtime
 
 WORKDIR /app
 
